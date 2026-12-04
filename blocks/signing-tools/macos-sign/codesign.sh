@@ -12,6 +12,7 @@ if [ "${CERT_ID}" != "-" ]; then
     echo "Preparing keychain..."
 
     function cleanup {
+        rm -f "${CERT_FILE}"
         if [ ! -z "${default_keychain:-}" ]; then
             security default-keychain -s "$default_keychain" && security list-keychains -s "$default_keychain"
         fi
@@ -19,13 +20,13 @@ if [ "${CERT_ID}" != "-" ]; then
     }
     trap cleanup EXIT
 
-    echo "${CERT_BASE64}" | base64 -d >"${GITHUB_WORKSPACE}/${CERT_FILE}"
+    (umask 077; echo "${CERT_BASE64}" | base64 -d >"${CERT_FILE}")
 
     security create-keychain -p "${CERT_PWD}" buildagent
     security unlock-keychain -p "${CERT_PWD}" buildagent
     default_keychain=$(security default-keychain | xargs)
     security list-keychains -s buildagent && security default-keychain -s buildagent
-    security import ${CERT_FILE} -k buildagent -P "${CERT_PWD}" -T /usr/bin/codesign >/dev/null
+    security import "${CERT_FILE}" -k buildagent -P "${CERT_PWD}" -T /usr/bin/codesign >/dev/null
     security set-key-partition-list -S apple-tool:,apple: -s -k "${CERT_PWD}" buildagent >/dev/null
 fi
 
