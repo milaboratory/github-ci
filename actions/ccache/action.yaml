@@ -100,6 +100,10 @@ runs:
         create-symlink: ${{ inputs.create-symlink }}
         job-summary: ${{ inputs.job-summary }}
         evict-old-files: ${{ inputs.evict-old-files }}
+        # macOS: the upstream ccache binary (SHA-256 checked by the action), not Homebrew.
+        # Homebrew has no bottles for Intel macOS any more, so `brew install ccache` built it
+        # and 15 dependencies from source and hung jobs on macos-15-intel for hours.
+        install: ${{ runner.os == 'macOS' && 'binary' || 'detect' }}
 
     - name: Configure ccache
       uses: milaboratory/github-ci/actions/shell@v4
