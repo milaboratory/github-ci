@@ -51,6 +51,12 @@ Validation: `src/manifest.ts` (`validateEntry`).
   runs when a package declares a different repository (for example after a
   rename). Private repositories and GitHub Packages targets are left alone, so
   no private repository URL gets published.
+- **Transparency log outage.** npm logs the provenance statement in
+  sigstore's transparency log (Rekor) and aborts the upload when the log
+  refuses it (`TLOG_CREATE_ENTRY_ERROR`). Such an upload is retried once; a
+  second refusal publishes that package with `--provenance=false`, so a Rekor
+  outage does not stop the release. The log line says which packages went out
+  without provenance.
 - **Dist-tag.** Every upload passes `--tag`: `publishConfig.tag`, else `latest`.
   npm 11 refuses a prerelease or a version below the highest published one
   without an explicit tag; the previous path (npm 10 under pnpm) tagged those

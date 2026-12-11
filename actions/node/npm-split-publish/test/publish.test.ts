@@ -32,6 +32,8 @@ interface NpmState {
   failingPublish?: string[];
   /** Tarballs whose upload the registry refuses as already published. */
   duplicate?: string[];
+  /** Tarball → how many uploads with provenance the transparency log refuses. */
+  tlogRefusals?: Record<string, number>;
 }
 
 /** Fake npm; records the npm config in effect at each publish. */
@@ -45,6 +47,11 @@ function fakeNpm(state: NpmState = {}) {
     if (call.args[0] === 'publish') {
       configs.push(fs.readFileSync(call.options.env!.NPM_CONFIG_USERCONFIG!, 'utf8'));
       const file = path.basename(call.args[1]);
+      const refusals = state.tlogRefusals?.[file] ?? 0;
+      if (refusals > 0 && !call.args.includes('--provenance=false')) {
+        state.tlogRefusals![file] = refusals - 1;
+        return { code: 1, stdout: '', stderr: 'npm error code TLOG_CREATE_ENTRY_ERROR\nnpm error error creating tlog entry - (500) unexpected result from transparency log' };
+      }
       if (state.duplicate?.includes(file)) {
         return { code: 1, stdout: '', stderr: 'npm error code E403\nnpm error 403 You cannot publish over the previously published versions: 1.0.0.' };
       }
@@ -165,6 +172,42 @@ describe('publishTarballs', () => {
       `@fixture/app@2.0.0: ${APP.file} contains @fixture/other@2.0.0`,
     );
     expect(npm.run.calls).toEqual([]);
+  });
+
+  it('retries an upload the transparency log refused once, with provenance', async () => {
+    const npm = fakeNpm({ tlogRefusals: { [LIB.file]: 1 } });
+    const { published } = await publish([LIB, APP], npm);
+    expect(npm.publishes().map((c) => [path.basename(c.args[1]), c.args.includes('--provenance=false')])).toEqual([
+      [LIB.file, false],
+      [LIB.file, false],
+      [APP.file, false],
+    ]);
+    expect(published).toEqual([LIB, APP]);
+  });
+
+  it('publishes without provenance when the transparency log refuses the retry too', async () => {
+    const npm = fakeNpm({ tlogRefusals: { [LIB.file]: 5 } });
+    const { published } = await publish([LIB, APP], npm);
+    expect(npm.publishes().map((c) => [path.basename(c.args[1]), c.args.includes('--provenance=false')])).toEqual([
+      [LIB.file, false],
+      [LIB.file, false],
+      [LIB.file, true],
+      [APP.file, false],
+    ]);
+    expect(published).toEqual([LIB, APP]);
+  });
+
+  it('does not retry an upload that failed for another reason', async () => {
+    const npm = fakeNpm({ failingPublish: [LIB.file] });
+    await expect(publish([LIB], npm)).rejects.toThrow('E403');
+    expect(npm.publishes()).toHaveLength(1);
+  });
+
+  it('treats a duplicate on the retry as already published', async () => {
+    const npm = fakeNpm({ tlogRefusals: { [LIB.file]: 1 }, duplicate: [LIB.file] });
+    const { published } = await publish([LIB, APP], npm);
+    expect(npm.publishes().map((c) => path.basename(c.args[1]))).toEqual([LIB.file, LIB.file, APP.file]);
+    expect(published).toEqual([APP]);
   });
 
   it('treats a duplicate-version refusal as already published', async () => {
