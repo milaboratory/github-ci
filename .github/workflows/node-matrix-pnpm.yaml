@@ -631,7 +631,12 @@ jobs:
             exit 0
           fi
 
-          python3 -m pip install --user pipx
+          # Ubuntu 23.04+ (e.g. the self-hosted hz runners) marks the system Python as
+          # externally managed (PEP 668) and refuses `pip install --user`: use apt there.
+          if ! python3 -m pip install --user pipx; then
+            sudo apt-get update
+            sudo apt-get install -y pipx
+          fi
           python3 -m pipx ensurepath
 
       - name: Install pipx on macOS

@@ -47,9 +47,10 @@ runs:
         API_KEY_BASE64: ${{ inputs.mac-api-key-base64 }}
         API_KEY_ID: ${{ inputs.mac-api-key-id }}
         API_KEY_ISSUER_ID: ${{ inputs.mac-api-key-issuer-id }}
-        API_KEY_FILE: ${{ format('AuthKey_{0}.p8', inputs.mac-api-key-id) }}
+        API_KEY_FILE: ${{ format('{0}/AuthKey_{1}.p8', runner.temp, inputs.mac-api-key-id) }}
       run: |
-        echo "${API_KEY_BASE64}" | base64 -d > "${GITHUB_WORKSPACE}/${API_KEY_FILE}"
+        trap 'rm -f "${API_KEY_FILE}"' EXIT
+        (umask 077; echo "${API_KEY_BASE64}" | base64 -d > "${API_KEY_FILE}")
 
         #
         # Create temporary directory and put all data into it:

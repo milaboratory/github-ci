@@ -136,10 +136,10 @@ on:
             {"os":"windows-latest", "arch":"amd64"},
 
             {"os":"ubuntu-22.04",   "arch":"amd64"},
-            {"os":"ubuntu-arm64",   "arch":"arm64"},
+            {"os":"ubuntu-24.04-arm", "arch":"arm64"},
 
-            {"os":"macos-13",       "arch":"amd64"},
-            {"os":"macos-14",       "arch":"arm64"}
+            {"os":"macos-15-intel", "arch":"amd64"},
+            {"os":"macos-15",       "arch":"arm64"}
           ]
 
       #
@@ -491,7 +491,12 @@ jobs:
         with:
           dump-stdout: false
           run: |
-            python3 -m pip install --user pipx
+            # Ubuntu 23.04+ (e.g. the self-hosted hz runners) refuses `pip install
+            # --user` (PEP 668): use apt there.
+            if ! python3 -m pip install --user pipx; then
+              sudo apt-get update
+              sudo apt-get install -y pipx
+            fi
             python3 -m pipx ensurepath
             echo "$HOME/.local/bin" >> $GITHUB_PATH
 
@@ -737,7 +742,7 @@ jobs:
 
   publish-to-npm:
     name: npm publish
-    runs-on: ubuntu-xlarge-amd64
+    runs-on: ubuntu-latest
 
     if: always()
       && needs.release.result == 'success'
