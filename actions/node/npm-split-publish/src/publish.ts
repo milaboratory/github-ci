@@ -8,7 +8,7 @@ import * as path from 'path';
 
 import { ManifestEntry, readManifest } from './manifest';
 import { isPublished } from './registry';
-import { CommandError, Runner } from './run';
+import { CommandError, RunResult, Runner } from './run';
 import { readPackedManifest } from './tarball';
 
 export const NPMJS_HOST = 'registry.npmjs.org';
@@ -210,9 +210,9 @@ export async function publishTarballs(options: PublishOptions, deps: PublishDeps
       delete uploadEnv.ACTIONS_ID_TOKEN_REQUEST_URL;
       delete uploadEnv.ACTIONS_ID_TOKEN_REQUEST_TOKEN;
     }
-    const result = await group(`${label} -> ${entry.registry}`, () =>
-      run('npm', publishArgs(entry, dir, accessPublic), { cwd, echo: true, env: uploadEnv }),
-    );
+    const { result, args } = await upload(entry, label, publishArgs(entry, dir, accessPublic), (title, uploadArgs) =>
+      group(title, () => run('npm', uploadArgs, { cwd, echo: true, env: uploadEnv })),
+    log);
     if (result.code !== 0) {
       // A version the lookup could not see, e.g. a restricted package queried
       // without a token on a re-run: the registry refuses it as a duplicate.
@@ -225,9 +225,46 @@ export async function publishTarballs(options: PublishOptions, deps: PublishDeps
         log(`${label}: already in ${entry.registry} (refused as a duplicate), skipping`);
         continue;
       }
-      throw new CommandError(['npm', ...publishArgs(entry, dir, accessPublic)].join(' '), result);
+      throw new CommandError(['npm', ...args].join(' '), result);
     }
     published.push(entry);
   }
   return published;
+}
+
+/**
+ * npm logs a provenance statement in sigstore's transparency log (Rekor) and
+ * aborts the upload when the log refuses it. A Rekor outage then stops every
+ * release.
+ */
+const TLOG_ERROR = /TLOG_CREATE_ENTRY_ERROR/;
+
+/**
+ * One upload. When the transparency log refuses the provenance statement, the
+ * upload is retried once; a second refusal publishes the package without
+ * provenance (npm turns it on by itself under trusted publishing only while
+ * the setting is at its default). The registry does not get the package when
+ * the log refuses it; were it there after all, the next attempt is refused as
+ * a duplicate, which the caller skips.
+ */
+export async function upload(
+  entry: ManifestEntry,
+  label: string,
+  args: string[],
+  attempt: (title: string, args: string[]) => Promise<RunResult>,
+  log: (message: string) => void,
+): Promise<{ result: RunResult; args: string[] }> {
+  const title = `${label} -> ${entry.registry}`;
+  const refusedByLog = (result: RunResult) => result.code !== 0 && TLOG_ERROR.test(result.stderr + result.stdout);
+
+  let result = await attempt(title, args);
+  if (!refusedByLog(result)) return { result, args };
+
+  log(`${label}: the transparency log refused the provenance statement, retrying once`);
+  result = await attempt(`${title} (retry)`, args);
+  if (!refusedByLog(result)) return { result, args };
+
+  log(`${label}: the transparency log refused it again, publishing without provenance`);
+  const withoutProvenance = [...args, '--provenance=false'];
+  return { result: await attempt(`${title} (without provenance)`, withoutProvenance), args: withoutProvenance };
 }
