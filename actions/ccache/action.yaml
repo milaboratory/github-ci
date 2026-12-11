@@ -106,7 +106,7 @@ runs:
         install: ${{ runner.os == 'macOS' && 'binary' || 'detect' }}
 
     - name: Configure ccache
-      uses: milaboratory/github-ci/actions/shell@v4-beta
+      uses: milaboratory/github-ci/actions/shell@v4
       env:
         OPTS: ${{ inputs.options }}
       with:
